@@ -342,3 +342,33 @@ func handleMockSOCKS5(c net.Conn) {
 	go func() { _, _ = io.Copy(dst, c) }()
 	_, _ = io.Copy(c, dst)
 }
+
+func TestRecordFailureIgnoresContextCanceled(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Upstream.Host = "sub.example.com"
+	cfg.FallbackUpstreams = []config.FallbackUpstreamConfig{
+		{Name: "arvan-cdn", URL: "https://arvan.example.com"},
+	}
+
+	eng := NewEngine(&cfg, WithLogger(log.New(io.Discard, "", 0)))
+	eng.RecordSuccess("arvan-cdn", 45*time.Millisecond)
+
+	// Direct and wrapped context.Canceled must never penalize or put a healthy node in cooldown.
+	eng.RecordFailure("arvan-cdn", context.Canceled)
+	eng.RecordFailure("arvan-cdn", fmt.Errorf("upstream dial: %w", context.Canceled))
+
+	_, fallbacks, _ := eng.AllStats()
+	if len(fallbacks) != 1 {
+		t.Fatalf("expected 1 fallback, got %d", len(fallbacks))
+	}
+	if fallbacks[0].Status != StatusHealthy || fallbacks[0].FailCount != 0 || !fallbacks[0].CooldownUntil.IsZero() {
+		t.Fatalf("context.Canceled should not penalize healthy node, got %+v", fallbacks[0])
+	}
+
+	// Real upstream timeout (context.DeadlineExceeded) still triggers cooldown.
+	eng.RecordFailure("arvan-cdn", context.DeadlineExceeded)
+	_, fallbacks, _ = eng.AllStats()
+	if fallbacks[0].Status != StatusCooldown || fallbacks[0].FailCount != 1 {
+		t.Fatalf("expected real DeadlineExceeded to trigger cooldown, got %+v", fallbacks[0])
+	}
+}

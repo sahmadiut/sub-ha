@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -379,5 +380,46 @@ func TestStreamingBodyNotCutOffByFailoverBudget(t *testing.T) {
 
 	if rec.Code != http.StatusOK || rec.Body.String() != "chunk-chunk-chunk-chunk-" {
 		t.Fatalf("streaming download was cut off: code=%d body=%q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestClientCancellationDoesNotPenalizeUpstream(t *testing.T) {
+	slowCDN := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(500 * time.Millisecond):
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "slow-ok")
+		}
+	}))
+	defer slowCDN.Close()
+
+	cfg := makeTestConfig("sub.example.com", 443, "")
+	cfg.FallbackUpstreams = []config.FallbackUpstreamConfig{
+		{
+			Name:               "arvan-cdn",
+			URL:                slowCDN.URL,
+			InsecureSkipVerify: true,
+		},
+	}
+
+	eng := health.NewEngine(cfg, health.WithLogger(log.New(io.Discard, "", 0)))
+	eng.RecordSuccess("arvan-cdn", 40*time.Millisecond)
+	p := New(cfg, eng, cache.New(cfg.EmergencyCache), log.New(io.Discard, "", 0))
+
+	clientCtx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+
+	req := httptest.NewRequest(http.MethodGet, "https://sub.example.com/sub/u1", nil).WithContext(clientCtx)
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+
+	_, fallbacks, _ := eng.AllStats()
+	if len(fallbacks) != 1 {
+		t.Fatalf("expected 1 fallback, got %d", len(fallbacks))
+	}
+	if fallbacks[0].Status != health.StatusHealthy || fallbacks[0].FailCount != 0 || !fallbacks[0].CooldownUntil.IsZero() {
+		t.Fatalf("client cancellation must not penalize arvan-cdn, got %+v", fallbacks[0])
 	}
 }

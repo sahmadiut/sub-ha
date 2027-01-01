@@ -100,6 +100,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Buffer small request bodies so pre-write (or opted-in) retries can replay cleanly.
 	bufferedBody, bodyTooLarge, err := p.maybeBufferBody(r)
 	if err != nil {
+		if r.Context().Err() != nil || errors.Is(err, context.Canceled) {
+			return
+		}
 		p.totalFailures.Add(1)
 		http.Error(w, "failed to read request body", http.StatusBadRequest)
 		return
@@ -112,6 +115,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	attempts := 0
 
 	for _, target := range candidates {
+		// Client disconnected before this attempt — stop immediately without penalizing any node.
+		if r.Context().Err() != nil {
+			return
+		}
+
 		remaining := time.Until(failoverDeadline)
 		if attempts > 0 && remaining <= 0 {
 			break
@@ -123,16 +131,29 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		// Bound dial timeout by remaining failover budget without cancelling the body read after headers succeed.
 		dialLimit := p.cfg.Proxy.DialTimeout.Duration
+		budgetClamped := false
 		if remaining > 0 && remaining < dialLimit {
 			dialLimit = remaining
+			budgetClamped = true
 		}
 
 		resp, wroteHeaders, ttfb, attemptErr := p.doAttempt(r, target, bufferedBody, bodyTooLarge, dialLimit)
 		if attemptErr != nil {
-			lastErr = attemptErr
-			p.health.RecordFailure(target.ID, attemptErr)
+			// Never penalize an upstream or cascade further when the client canceled/disconnected.
+			if r.Context().Err() != nil || errors.Is(attemptErr, context.Canceled) {
+				return
+			}
 
-			if !p.canRetryAfterFailure(r.Method, wroteHeaders, bodyTooLarge) {
+			lastErr = attemptErr
+
+			// If this attempt timed out only because the remaining failover_budget clamped its
+			// dial timeout below the normal per-attempt dial_timeout, don't blame this node.
+			budgetInducedTimeout := budgetClamped && errors.Is(attemptErr, context.DeadlineExceeded) && ttfb < p.cfg.Proxy.DialTimeout.Duration
+			if !budgetInducedTimeout {
+				p.health.RecordFailure(target.ID, attemptErr)
+			}
+
+			if budgetInducedTimeout || !p.canRetryAfterFailure(r.Method, wroteHeaders, bodyTooLarge) {
 				break
 			}
 			continue
@@ -159,6 +180,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		p.writeResponseAndMaybeCache(w, r, resp)
+		return
+	}
+
+	// If the client disconnected during failover, do not log or serve an error/cache response.
+	if r.Context().Err() != nil {
 		return
 	}
 

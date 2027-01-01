@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -212,6 +213,9 @@ func (e *Engine) Stop() {
 
 // ProbeNow probes all primary tunnels, fallback CDN upstreams, and Xray outbounds with bounded concurrency.
 func (e *Engine) ProbeNow(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 	targets := e.snapshotTargets()
 	if len(targets) == 0 {
 		return
@@ -227,7 +231,8 @@ func (e *Engine) ProbeNow(ctx context.Context) {
 	for _, t := range targets {
 		select {
 		case <-ctx.Done():
-			break
+			wg.Wait()
+			return
 		case sem <- struct{}{}:
 		}
 
@@ -242,6 +247,10 @@ func (e *Engine) ProbeNow(ctx context.Context) {
 }
 
 func (e *Engine) probeOne(ctx context.Context, target ProbeTarget) {
+	if ctx.Err() != nil {
+		return
+	}
+
 	// Optional sub-millisecond gotunnel Unix socket telemetry check.
 	if target.Kind == KindPrimary && target.Driver == config.DriverGotunnel && target.AdminSocket != "" && e.gotunnel != nil {
 		st, err := e.gotunnel.Check(ctx, target.AdminSocket)
@@ -259,6 +268,10 @@ func (e *Engine) probeOne(ctx context.Context, target ProbeTarget) {
 
 	ttfb, err := e.prober(probeCtx, target)
 	if err != nil {
+		// Never blame a target when the parent probe context was canceled (e.g. during shutdown).
+		if ctx.Err() != nil {
+			return
+		}
 		e.RecordFailure(target.ID, err)
 		return
 	}
@@ -308,7 +321,13 @@ func (e *Engine) RecordSuccess(id string, latency time.Duration) {
 }
 
 // RecordFailure increments failure counters and places the target into exponential cooldown.
+// Client-side cancellations (context.Canceled) are explicitly ignored so disconnecting clients
+// never penalize healthy upstreams.
 func (e *Engine) RecordFailure(id string, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+
 	now := e.now()
 
 	e.mu.Lock()
