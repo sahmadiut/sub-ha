@@ -16,7 +16,7 @@ set -euo pipefail
 #   sudo bash install.sh --uninstall
 #   sudo bash install.sh --uninstall --purge
 
-REPO="sub-ha/sub-ha"
+REPO="sahmadiut/sub-ha"
 SUBHA_VERSION="latest"
 XRAY_VERSION="v24.12.31"
 PROXY_URL=""
@@ -42,7 +42,7 @@ Options:
   --offline [PATH]       Install offline from a bundle .tar.gz or extracted directory (default: current dir)
   --proxy URL            Pass proxy URL to curl in online mode (e.g. socks5://127.0.0.1:10808)
   --mirror PREFIX        Prefix GitHub download URLs with a mirror (e.g. https://ghproxy.example.com/)
-  --repo OWNER/REPO      GitHub repository for online downloads (default: sub-ha/sub-ha)
+  --repo OWNER/REPO      GitHub repository for online downloads (default: sahmadiut/sub-ha)
   --version TAG          Specific sub-ha release tag to install (default: latest)
   --xray-version TAG     Pinned Xray-core release tag for online mode (default: v24.12.31)
   --uninstall            Remove sub-ha binary and systemd service (keeps /etc/sub-ha by default)

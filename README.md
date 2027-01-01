@@ -34,12 +34,19 @@ Client (V2Ray App / Bot Webhook / Iran Server Scripts & APIs)
 
 ## Quick Start — Online Installation
 
-```bash
-sudo bash install.sh
+One-line install:
 
-# If GitHub is throttled from your Iran server, use a local proxy or mirror:
-sudo bash install.sh --proxy socks5://127.0.0.1:10808
-sudo bash install.sh --mirror https://ghproxy.example.com/
+```bash
+curl -fsSL https://raw.githubusercontent.com/sahmadiut/sub-ha/main/install.sh | sudo bash
+```
+
+If GitHub is throttled from your Iran server, pass a local proxy or mirror:
+
+```bash
+curl -fsSL --proxy socks5://127.0.0.1:10808 https://raw.githubusercontent.com/sahmadiut/sub-ha/main/install.sh | sudo bash -s -- --proxy socks5://127.0.0.1:10808
+
+# Or via a GitHub mirror:
+curl -fsSL https://ghproxy.example.com/https://raw.githubusercontent.com/sahmadiut/sub-ha/main/install.sh | sudo bash -s -- --mirror https://ghproxy.example.com/
 ```
 
 ## Offline / Air-Gapped Installation (Zero Internet on Iran Server)

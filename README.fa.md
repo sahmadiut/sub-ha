@@ -34,12 +34,19 @@
 
 ## نصب سریع — حالت آنلاین
 
-```bash
-sudo bash install.sh
+نصب تک‌خطی:
 
-# در صورت محدودیت دسترسی به گیت‌هاب روی سرور ایران، از پروکسی یا میرور استفاده کنید:
-sudo bash install.sh --proxy socks5://127.0.0.1:10808
-sudo bash install.sh --mirror https://ghproxy.example.com/
+```bash
+curl -fsSL https://raw.githubusercontent.com/sahmadiut/sub-ha/main/install.sh | sudo bash
+```
+
+در صورت محدودیت دسترسی به گیت‌هاب روی سرور ایران، از پروکسی لوکال یا میرور استفاده کنید:
+
+```bash
+curl -fsSL --proxy socks5://127.0.0.1:10808 https://raw.githubusercontent.com/sahmadiut/sub-ha/main/install.sh | sudo bash -s -- --proxy socks5://127.0.0.1:10808
+
+# یا با استفاده از میرور گیت‌هاب:
+curl -fsSL https://ghproxy.example.com/https://raw.githubusercontent.com/sahmadiut/sub-ha/main/install.sh | sudo bash -s -- --mirror https://ghproxy.example.com/
 ```
 
 ## نصب کاملاً آفلاین (بدون نیاز به اینترنت روی سرور ایران)
