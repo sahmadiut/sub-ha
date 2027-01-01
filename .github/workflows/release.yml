@@ -30,7 +30,9 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.23"
-          cache: true
+
+      - name: Ensure Go module dependencies & go.sum
+        run: go mod tidy
 
       - name: Run tests before release
         run: |
