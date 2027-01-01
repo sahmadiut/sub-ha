@@ -1,0 +1,22 @@
+[Unit]
+Description=sub-ha High-Availability Subscription, Bot & API Reverse Proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/sub-ha -config /etc/sub-ha/config.yaml
+Restart=always
+RestartSec=2s
+LimitNOFILE=65535
+RuntimeDirectory=sub-ha
+RuntimeDirectoryMode=0755
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/run/sub-ha /etc/sub-ha
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

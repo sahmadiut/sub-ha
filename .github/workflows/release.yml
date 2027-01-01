@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      xray_version:
+        description: "Pinned Xray-core release tag to bundle (e.g. v24.12.31)"
+        required: false
+        default: "v24.12.31"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build Static Binaries & Offline Bundles
+    runs-on: ubuntu-latest
+    env:
+      XRAY_VERSION: ${{ github.event.inputs.xray_version || 'v24.12.31' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache: true
+
+      - name: Run tests before release
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Cross-compile static Linux binaries
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          COMMIT="$(git rev-parse --short HEAD)"
+          BUILD_DATE="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          make build-linux-amd64 VERSION="$VERSION" COMMIT="$COMMIT" BUILD_DATE="$BUILD_DATE"
+          make build-linux-arm64 VERSION="$VERSION" COMMIT="$COMMIT" BUILD_DATE="$BUILD_DATE"
+
+      - name: Build All-in-One Offline Bundles (amd64 & arm64)
+        run: |
+          chmod +x scripts/build-offline-bundle.sh
+          ./scripts/build-offline-bundle.sh amd64 "$XRAY_VERSION" dist
+          ./scripts/build-offline-bundle.sh arm64 "$XRAY_VERSION" dist
+
+      - name: Generate top-level SHA256SUMS
+        run: |
+          cd dist
+          sha256sum \
+            sub-ha-linux-amd64 \
+            sub-ha-linux-arm64 \
+            sub-ha-offline-linux-amd64.tar.gz \
+            sub-ha-offline-linux-arm64.tar.gz > SHA256SUMS
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/sub-ha-linux-amd64
+            dist/sub-ha-linux-arm64
+            dist/sub-ha-offline-linux-amd64.tar.gz
+            dist/sub-ha-offline-linux-arm64.tar.gz
+            dist/SHA256SUMS
+
+      - name: Upload workflow artifacts (manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sub-ha-release-artifacts
+          path: |
+            dist/sub-ha-linux-*
+            dist/sub-ha-offline-linux-*.tar.gz
+            dist/SHA256SUMS

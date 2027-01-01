@@ -1,0 +1,91 @@
+# sub-ha configuration example
+# Copy to /etc/sub-ha/config.yaml and adjust upstream.host, primary_tunnels, and fallback_upstreams.
+
+listen:
+  addr: "127.0.0.1:9000"          # Behind Nginx; or "0.0.0.0:443" if tls.enabled is true
+  tls:
+    enabled: false
+    cert_file: "/etc/letsencrypt/live/sub.example.com/fullchain.pem"
+    key_file: "/etc/letsencrypt/live/sub.example.com/privkey.pem"
+
+upstream:
+  scheme: "https"
+  host: "sub.example.com"         # Foreign origin domain (also pinned as TLS SNI for local tunnels)
+  port: 443
+  insecure_skip_verify: false     # Set true only if foreign origin uses a self-signed certificate
+  preserve_host: true
+  health_path: "/healthz"         # Lightweight path on foreign origin
+  expected_status_codes: [200, 204, 301, 302, 401, 403, 404]
+
+# Tier 1: Direct port-forwarding tunnels (tried first in priority order)
+primary_tunnels:
+  - name: "gotunnel-main"
+    addr: "127.0.0.1:10443"
+    driver: "gotunnel"            # "generic" (backhaul/wstunnel/rathole/frp) or "gotunnel"
+    admin_socket: "/run/gotunnel/edge.sock"
+    priority: 1
+
+  # Optional secondary direct tunnel:
+  # - name: "backhaul-backup"
+  #   addr: "127.0.0.1:10444"
+  #   driver: "generic"
+  #   priority: 2
+
+# Tier 2: Direct HTTPS/CDN fallback upstreams (no Xray; ranked by EWMA TTFB)
+# Outbound TLS SNI and Host header are automatically set to each CDN's own domain,
+# while preserving path, query, method, body, auth/custom headers, and X-Forwarded-Host.
+fallback_upstreams:
+  - name: "arvan-cdn"
+    url: "https://arvan.example.com"
+    forward_original_host: true   # Sends incoming Host via X-Forwarded-Host
+    insecure_skip_verify: false
+    health_path: ""               # Optional override; defaults to upstream.health_path
+
+  - name: "cloudflare-cdn"
+    url: "https://cloud.example2.com"
+    forward_original_host: true
+    insecure_skip_verify: false
+    health_path: ""
+
+# Tier 3: Xray-core proxy failover pool (single process, blue/green hot-reload)
+xray_pool:
+  enabled: true
+  xray_binary: "/usr/local/bin/xray"
+  configs_file: "/etc/sub-ha/configs.txt"
+  generated_config: "/run/sub-ha/xray-config.json"
+  base_socks_port: 20001          # Blue port block (20001..20000+N)
+  secondary_socks_port: 21001     # Green port block for zero-downtime hot-reload
+  watch_reload: true
+  drain_timeout: "15s"            # Graceful drain window for old Xray process during swap
+
+health:
+  interval: "20s"
+  timeout: "4s"
+  concurrency: 8
+  cooldown_base: "60s"
+  cooldown_max: "300s"
+  ewma_alpha: 0.3
+
+proxy:
+  dial_timeout: "2s"              # Tight dial/SOCKS5/TLS timeout for fast failover
+  response_header_timeout: "3s"   # Tight TTFB header timeout before cascading to next path
+  failover_budget: "10s"          # Max total budget across retries to obtain response headers
+  idle_body_timeout: "60s"        # Idle read timeout after headers succeed (0 = no cutoff)
+  max_xray_retries: 3
+  max_retry_body_bytes: 2097152   # 2 MB buffer for safe pre-write POST retries
+  allow_post_body_retry: false    # Keep false to prevent duplicate bot webhooks/API POSTs
+  preserve_auth_headers: true     # Preserve Authorization, Cookie, and custom X-* headers
+
+# Tier 4: In-memory stale-if-error cache (Subscriptions GETs ONLY; never caches API/script routes)
+emergency_cache:
+  enabled: true
+  path_prefixes: ["/sub/"]        # Subscription prefixes eligible for emergency caching
+  detect_subscription_headers: true
+  subscription_headers: ["subscription-userinfo", "profile-title"]
+  vary_user_agent: true           # Key cache by normalized client User-Agent (V2RayNG/Clash/Sing-box)
+  max_entries: 10000
+  max_age: "24h"
+
+admin:
+  listen: "127.0.0.1:9090"
+  unix_socket: ""                 # Optional Unix socket (e.g., "/run/sub-ha/admin.sock")

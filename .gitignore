@@ -1,0 +1,23 @@
+# Binaries & build outputs
+/sub-ha
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Offline bundles & archives
+*.tar.gz
+*.zip
+SHA256SUMS
+
+# Local configs & runtime artifacts
+config.yaml
+configs.txt
+xray-config.json
+.env
+.DS_Store
