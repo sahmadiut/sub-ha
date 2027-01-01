@@ -26,12 +26,12 @@ type Entry struct {
 
 // Stats summarizes emergency cache usage for /status telemetry.
 type Stats struct {
-	Enabled   bool  `json:"enabled"`
-	Entries   int   `json:"entries"`
-	MaxEntries int  `json:"max_entries"`
-	Hits      int64 `json:"hits"`
-	Stores    int64 `json:"stores"`
-	Evictions int64 `json:"evictions"`
+	Enabled    bool  `json:"enabled"`
+	Entries    int   `json:"entries"`
+	MaxEntries int   `json:"max_entries"`
+	Hits       int64 `json:"hits"`
+	Stores     int64 `json:"stores"`
+	Evictions  int64 `json:"evictions"`
 }
 
 // Cache is a thread-safe, in-memory, LRU-bounded stale-if-error cache
